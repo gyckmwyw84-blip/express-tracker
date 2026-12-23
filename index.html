@@ -71,7 +71,7 @@
             />
             <button type="button" id="btn-clear-input" class="input-clear hidden" aria-label="清除输入">×</button>
           </div>
-          <button type="submit" class="primary-btn">保存并查看</button>
+          <button type="submit" id="btn-track-submit" class="primary-btn">查询并保存</button>
         </div>
         <div class="optional-fields">
           <input
@@ -81,10 +81,11 @@
             maxlength="30"
           />
           <input
-            id="tracking-eta-input"
+            id="tracking-phone-input"
             type="text"
-            placeholder="预计到达（如：明天下午，选填）"
-            maxlength="24"
+            placeholder="顺丰手机号后4位（仅顺丰需填）"
+            maxlength="4"
+            inputmode="numeric"
           />
         </div>
       </form>
@@ -166,20 +167,28 @@
         <button type="button" id="btn-close-detail" class="close-btn" aria-label="关闭">×</button>
       </div>
 
-      <!-- 一键查询真实物流 -->
+      <!-- 实时物流操作与官方兜底 -->
       <div class="real-lookup-card">
-        <div class="real-lookup-title">查看真实实时物流（跳转官方查询）</div>
+        <div class="real-lookup-title">快递鸟实时物流</div>
+        <div id="detail-api-notice" class="api-notice hidden"></div>
         <div class="real-lookup-actions">
-          <a id="link-kuaidi100" class="lookup-link primary-link" target="_blank" rel="noopener noreferrer">快递100 查真实物流</a>
-          <a id="link-baidu" class="lookup-link" target="_blank" rel="noopener noreferrer">百度快递查询</a>
+          <button type="button" id="btn-refresh-real" class="lookup-link primary-link">刷新真实物流</button>
+          <a id="link-kuaidi100" class="lookup-link" target="_blank" rel="noopener noreferrer">快递100</a>
+          <a id="link-baidu" class="lookup-link" target="_blank" rel="noopener noreferrer">百度查件</a>
           <button type="button" id="btn-copy-no" class="lookup-link">复制单号</button>
         </div>
       </div>
 
-      <!-- 预计到达时间 & 备注 & 物流记录（全部由真实信息保存，绝不编造） -->
+      <!-- 真实物流轨迹时间轴 -->
+      <div id="detail-timeline-section" class="timeline-section hidden">
+        <div class="timeline-title">真实物流轨迹</div>
+        <ol id="detail-timeline" class="timeline"></ol>
+      </div>
+
+      <!-- 预计到达时间 & 备注 -->
       <div class="detail-form-group">
         <label for="detail-eta-input" class="field-label">预计到达时间</label>
-        <input id="detail-eta-input" type="text" placeholder="查看真实物流后填入，如：12月25日 下午" maxlength="30" />
+        <input id="detail-eta-input" type="text" placeholder="接口返回自动填充，也可手动补充" maxlength="30" />
       </div>
 
       <div class="detail-form-group">
@@ -188,8 +197,8 @@
       </div>
 
       <div class="detail-form-group">
-        <label for="detail-progress-input" class="field-label">最新真实进展（选填）</label>
-        <input id="detail-progress-input" type="text" placeholder="如：已到达杭州转运中心 / 正在派送中" maxlength="60" />
+        <label for="detail-phone-input" class="field-label">顺丰手机号后4位（仅顺丰查询需要）</label>
+        <input id="detail-phone-input" type="text" placeholder="如：6550" maxlength="4" inputmode="numeric" />
       </div>
 
       <div class="detail-save-row">
