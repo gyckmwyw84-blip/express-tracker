@@ -3,6 +3,7 @@
   const PENDING_STORAGE_KEY = "express_tracker_pending_v1";
   const SNAPSHOT_STORAGE_KEY = "express_tracker_snapshots_v1";
   const DEFAULT_SF_PHONE_KEY = "express_tracker_default_sf_phone_v1";
+  const RECEIVE_REGION_KEY = "express_tracker_receive_region_v1";
   const MAX_SNAPSHOTS = 8;
 
   // 快递鸟后端代理地址（密钥保存在 Netlify 环境变量中，绝不暴露在前端代码）
@@ -25,6 +26,8 @@
   const pendingForm = document.getElementById("pending-form");
   const pendingNoteInput = document.getElementById("pending-note-input");
   const btnClearPendingInput = document.getElementById("btn-clear-pending-input");
+  const btnPrefs = document.getElementById("btn-prefs");
+  const prefsLabel = document.getElementById("prefs-label");
   const btnSnapshots = document.getElementById("btn-snapshots");
   const btnClearAll = document.getElementById("btn-clear-all");
   const transitHeader = document.getElementById("transit-header");
@@ -78,19 +81,51 @@
   const btnManualSnapshot = document.getElementById("btn-manual-snapshot");
   const snapshotList = document.getElementById("snapshot-list");
 
+  // 收件地设置弹窗
+  const prefsModal = document.getElementById("prefs-modal");
+  const btnClosePrefs = document.getElementById("btn-close-prefs");
+  const btnCancelPrefs = document.getElementById("btn-cancel-prefs");
+  const prefsForm = document.getElementById("prefs-form");
+  const prefsProvinceInput = document.getElementById("prefs-province-input");
+  const prefsCityInput = document.getElementById("prefs-city-input");
+  const prefsPhoneInput = document.getElementById("prefs-phone-input");
+
   const toastEl = document.getElementById("toast");
 
   let parcels = loadJsonArray(STORAGE_KEY);
   let pendingItems = loadJsonArray(PENDING_STORAGE_KEY);
   let defaultSfPhone = localStorage.getItem(DEFAULT_SF_PHONE_KEY) || "";
+  let receiveRegion = loadReceiveRegion();
   let activeTrackingNo = null;
   let activePendingId = null;
   let toastTimer = null;
   let isAutoRefreshing = false;
 
+  function loadReceiveRegion() {
+    try {
+      const raw = localStorage.getItem(RECEIVE_REGION_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return {
+        province: parsed?.province || "",
+        city: parsed?.city || "",
+      };
+    } catch {
+      return { province: "", city: "" };
+    }
+  }
+
+  function updatePrefsLabel() {
+    if (receiveRegion.city) {
+      prefsLabel.textContent = receiveRegion.city;
+    } else {
+      prefsLabel.textContent = "设置收件地";
+    }
+  }
+
   if (defaultSfPhone) {
     trackingPhoneInput.value = defaultSfPhone;
   }
+  updatePrefsLabel();
 
   function rememberSfPhone(phone) {
     const cleaned = String(phone || "").trim();
@@ -283,7 +318,12 @@
       const res = await fetch(TRACK_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ trackingNo, customerName }),
+        body: JSON.stringify({
+          trackingNo,
+          customerName,
+          receiveProvince: receiveRegion.province,
+          receiveCity: receiveRegion.city,
+        }),
         signal: controller.signal,
       });
       const data = await res.json();
@@ -628,6 +668,18 @@
     snapshotModal.classList.add("hidden");
   }
 
+  function openPrefsModal() {
+    prefsProvinceInput.value = receiveRegion.province || "";
+    prefsCityInput.value = receiveRegion.city || "";
+    prefsPhoneInput.value = defaultSfPhone || "";
+    prefsModal.classList.remove("hidden");
+    setTimeout(() => prefsProvinceInput.focus(), 50);
+  }
+
+  function closePrefsModal() {
+    prefsModal.classList.add("hidden");
+  }
+
   function switchInputMode(mode) {
     const modes = [
       { key: "track", tab: tabTrack, form: trackForm, focusEl: trackingInput },
@@ -964,6 +1016,29 @@
     }
   });
 
+  btnPrefs.addEventListener("click", openPrefsModal);
+  btnClosePrefs.addEventListener("click", closePrefsModal);
+  btnCancelPrefs.addEventListener("click", closePrefsModal);
+  prefsModal.addEventListener("click", (e) => {
+    if (e.target === prefsModal) closePrefsModal();
+  });
+  prefsForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    receiveRegion = {
+      province: prefsProvinceInput.value.trim(),
+      city: prefsCityInput.value.trim(),
+    };
+    localStorage.setItem(RECEIVE_REGION_KEY, JSON.stringify(receiveRegion));
+    if (prefsPhoneInput.value.trim()) {
+      rememberSfPhone(prefsPhoneInput.value.trim());
+      trackingPhoneInput.value = defaultSfPhone;
+    }
+    updatePrefsLabel();
+    closePrefsModal();
+    showToast("已保存收件地，正在刷新精准到达时间...");
+    autoRefreshAllTransit();
+  });
+
   btnSnapshots.addEventListener("click", openSnapshotModal);
   btnCloseSnapshot.addEventListener("click", closeSnapshotModal);
   btnCloseSnapshotFooter.addEventListener("click", closeSnapshotModal);
@@ -985,6 +1060,7 @@
       closeStationModal();
       closeBindModal();
       closeSnapshotModal();
+      closePrefsModal();
     }
   });
 

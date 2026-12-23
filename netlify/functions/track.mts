@@ -145,11 +145,15 @@ export default async (req: Request) => {
   let trackingNo = "";
   let customerName = "";
   let shipperCode = "";
+  let receiveProvince = "";
+  let receiveCity = "";
   try {
     const body = await req.json();
     trackingNo = String(body.trackingNo || "").trim().toUpperCase();
     customerName = String(body.customerName || "").trim();
     shipperCode = String(body.shipperCode || "").trim().toUpperCase();
+    receiveProvince = String(body.receiveProvince || "").trim();
+    receiveCity = String(body.receiveCity || "").trim();
   } catch {
     return new Response(JSON.stringify({ ok: false, error: "请求格式错误" }), {
       status: 400,
@@ -174,7 +178,7 @@ export default async (req: Request) => {
     }
   }
 
-  // 2. 按优先级尝试 8002（快递查询） -> 8001（在途监控查询） -> 1002（基础免费即时查询）
+  // 2. 优先使用 8001（在途监控，500单按单计费更省额度） -> 8002（快递查询） -> 1002（基础免费）
   const basePayload: Record<string, string> = { LogisticCode: trackingNo };
   if (shipperCode) basePayload.ShipperCode = shipperCode;
   if (customerName) basePayload.CustomerName = customerName;
@@ -183,7 +187,7 @@ export default async (req: Request) => {
   let usedType = "";
   let lastReason = "";
 
-  for (const rt of ["8002", "8001", "1002"]) {
+  for (const rt of ["8001", "8002", "1002"]) {
     const res = await callKdniao(ebusinessId, apiKey, rt, basePayload);
     if (res?.Success) {
       data = res;
@@ -226,8 +230,27 @@ export default async (req: Request) => {
     statusText = "已到驿站";
   }
 
-  const topLevelEta = String(data.DeliveryTime || data.EstimatedDeliveryTime || data.ExpectTime || "").trim();
-  const etaText = topLevelEta || extractEtaFromTraces(timeline);
+  // 3. 若未到驿站且未签收，调用 6006「预计到达时间」专属接口获取精准送达时间
+  let etaText = String(data.DeliveryTime || data.EstimatedDeliveryTime || data.ExpectTime || "").trim();
+  if (status !== "arrived_station" && status !== "signed" && receiveProvince && receiveCity && finalShipper) {
+    const etaPayload: Record<string, string> = {
+      ShipperCode: finalShipper,
+      LogisticCode: trackingNo,
+      ReceiveProvince: receiveProvince,
+      ReceiveCity: receiveCity,
+    };
+    if (customerName) etaPayload.ReceivePhone = customerName;
+
+    const etaRes = await callKdniao(ebusinessId, apiKey, "6006", etaPayload);
+    if (etaRes?.Success && etaRes?.Data?.DeliveryTime) {
+      const dt = String(etaRes.Data.DeliveryTime).trim();
+      const hour = String(etaRes.Data.Hour || "").trim();
+      etaText = hour ? `${dt}（约 ${hour}）` : dt;
+    }
+  }
+  if (!etaText) {
+    etaText = extractEtaFromTraces(timeline);
+  }
 
   return new Response(
     JSON.stringify({
