@@ -1,6 +1,8 @@
 (() => {
   const STORAGE_KEY = "express_tracker_parcels_v1";
   const PENDING_STORAGE_KEY = "express_tracker_pending_v1";
+  const SNAPSHOT_STORAGE_KEY = "express_tracker_snapshots_v1";
+  const MAX_SNAPSHOTS = 8;
 
   // DOM 元素
   const stationPinnedSection = document.getElementById("station-pinned-section");
@@ -13,6 +15,7 @@
   const pendingForm = document.getElementById("pending-form");
   const pendingNoteInput = document.getElementById("pending-note-input");
   const btnClearPendingInput = document.getElementById("btn-clear-pending-input");
+  const btnSnapshots = document.getElementById("btn-snapshots");
   const btnDemoToggle = document.getElementById("btn-demo-toggle");
   const btnClearAll = document.getElementById("btn-clear-all");
   const demoBar = document.getElementById("demo-bar");
@@ -52,6 +55,13 @@
   const bindForm = document.getElementById("bind-form");
   const bindNoteInput = document.getElementById("bind-note-input");
   const bindTrackingInput = document.getElementById("bind-tracking-input");
+
+  // 本地快照恢复弹窗
+  const snapshotModal = document.getElementById("snapshot-modal");
+  const btnCloseSnapshot = document.getElementById("btn-close-snapshot");
+  const btnCloseSnapshotFooter = document.getElementById("btn-close-snapshot-footer");
+  const btnManualSnapshot = document.getElementById("btn-manual-snapshot");
+  const snapshotList = document.getElementById("snapshot-list");
 
   const toastEl = document.getElementById("toast");
 
@@ -122,13 +132,152 @@
     }
   }
 
-  function saveParcels() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(parcels));
+  function isStateEmpty(state) {
+    return (
+      (!state.parcels || state.parcels.length === 0) &&
+      (!state.pendingItems || state.pendingItems.length === 0)
+    );
   }
 
-  function savePendingItems() {
-    localStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify(pendingItems));
+  function getPersistedState() {
+    return {
+      parcels: loadJsonArray(STORAGE_KEY),
+      pendingItems: loadJsonArray(PENDING_STORAGE_KEY),
+    };
   }
+
+  function loadSnapshots() {
+    return loadJsonArray(SNAPSHOT_STORAGE_KEY);
+  }
+
+  // 在覆盖/清空前自动留存一份本地快照
+  function createLocalSnapshot(reason = "自动备份") {
+    const current = {
+      parcels: JSON.parse(JSON.stringify(parcels)),
+      pendingItems: JSON.parse(JSON.stringify(pendingItems)),
+    };
+    if (isStateEmpty(current)) return false;
+
+    const snapshots = loadSnapshots();
+    snapshots.unshift({
+      id: `snap_${Date.now()}`,
+      createdAt: Date.now(),
+      reason,
+      parcels: current.parcels,
+      pendingItems: current.pendingItems,
+    });
+    localStorage.setItem(
+      SNAPSHOT_STORAGE_KEY,
+      JSON.stringify(snapshots.slice(0, MAX_SNAPSHOTS))
+    );
+    return true;
+  }
+
+  // 安全写入本地存储：默认禁止空白状态意外覆盖非空持久化数据
+  function persistState({ allowEmptyOverwrite = false, snapshotReason = "" } = {}) {
+    const nextState = { parcels, pendingItems };
+    const persisted = getPersistedState();
+
+    if (isStateEmpty(nextState) && !isStateEmpty(persisted)) {
+      if (!allowEmptyOverwrite) {
+        console.warn("[StorageGuard] 已拦截空白状态覆盖非空本地数据的写入操作");
+        return false;
+      }
+      createLocalSnapshot(snapshotReason || "清空前自动快照");
+    }
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(parcels));
+    localStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify(pendingItems));
+    CloudSyncGuard.scheduleAutoPush();
+    return true;
+  }
+
+  function saveParcels(options) {
+    return persistState(options);
+  }
+
+  function savePendingItems(options) {
+    return persistState(options);
+  }
+
+  // =========================================================
+  // 云同步防空覆盖保护层（CloudSyncGuard）
+  // 1. 首次从云端拉取完成前，绝不自动推送
+  // 2. 空白状态绝不自动覆盖非空的云端数据
+  // 3. 云端为空但本地有数据时保留本地，并在拉取覆盖前自动留一份本地快照
+  // =========================================================
+  const CloudSyncGuard = {
+    enabled: false,
+    hasCompletedInitialPull: false,
+    lastKnownCloudNonEmpty: false,
+    pushTimer: null,
+    remoteAdapter: null, // 后续接入云同步时注入 { pull(): Promise<State|null>, push(state): Promise<void> }
+
+    async initialPull() {
+      if (!this.enabled || !this.remoteAdapter) {
+        this.hasCompletedInitialPull = true;
+        return;
+      }
+      try {
+        const cloudState = await this.remoteAdapter.pull();
+        const cloudEmpty = !cloudState || isStateEmpty(cloudState);
+        const localEmpty = isStateEmpty({ parcels, pendingItems });
+        this.lastKnownCloudNonEmpty = !cloudEmpty;
+
+        if (cloudEmpty && !localEmpty) {
+          // 规则 3a：云端为空但本地有数据时，保留本地数据（不清空本地）
+          this.hasCompletedInitialPull = true;
+          await this.pushNow({ isExplicit: false });
+          return;
+        }
+
+        if (!cloudEmpty) {
+          // 规则 3b：拉取覆盖前，若本地有数据则自动留一份本地快照
+          if (!localEmpty) {
+            createLocalSnapshot("云同步覆盖前自动快照");
+          }
+          parcels = Array.isArray(cloudState.parcels) ? cloudState.parcels : [];
+          pendingItems = Array.isArray(cloudState.pendingItems) ? cloudState.pendingItems : [];
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(parcels));
+          localStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify(pendingItems));
+          render();
+        }
+      } finally {
+        this.hasCompletedInitialPull = true;
+      }
+    },
+
+    scheduleAutoPush() {
+      // 规则 1：首次从云端拉取完成前，绝不自动推送
+      if (!this.enabled || !this.remoteAdapter || !this.hasCompletedInitialPull) {
+        return;
+      }
+      clearTimeout(this.pushTimer);
+      this.pushTimer = setTimeout(() => {
+        this.pushNow({ isExplicit: false });
+      }, 1000);
+    },
+
+    async pushNow({ isExplicit = false } = {}) {
+      // 规则 1：首次拉取未完成前禁止自动推送
+      if (!this.enabled || !this.remoteAdapter) return false;
+      if (!this.hasCompletedInitialPull && !isExplicit) {
+        console.warn("[CloudSyncGuard] 首次云拉取尚未完成，已拦截自动推送");
+        return false;
+      }
+
+      const currentState = { parcels, pendingItems };
+      // 规则 2：空白状态绝不自动覆盖非空的云端数据
+      if (isStateEmpty(currentState) && this.lastKnownCloudNonEmpty && !isExplicit) {
+        console.warn("[CloudSyncGuard] 已拦截空白状态自动覆盖非空云端数据");
+        return false;
+      }
+
+      await this.remoteAdapter.push(currentState);
+      this.lastKnownCloudNonEmpty = !isStateEmpty(currentState);
+      return true;
+    },
+  };
 
   function showToast(msg) {
     toastEl.textContent = msg;
@@ -301,7 +450,7 @@
         `;
         doneBtn.addEventListener("click", () => {
           parcels = parcels.filter((item) => item.trackingNo !== p.trackingNo);
-          saveParcels();
+          saveParcels({ allowEmptyOverwrite: true, snapshotReason: "取件核销前自动快照" });
           render();
           showToast("已确认取件");
         });
@@ -399,7 +548,7 @@
         card.querySelector(".bind-btn").addEventListener("click", () => openBindModal(item.id));
         card.querySelector(".icon-delete-btn").addEventListener("click", () => {
           pendingItems = pendingItems.filter((p) => p.id !== item.id);
-          savePendingItems();
+          savePendingItems({ allowEmptyOverwrite: true, snapshotReason: "删除待发货前自动快照" });
           render();
           showToast("已删除待发货记录");
         });
@@ -488,6 +637,50 @@
   function closeBindModal() {
     bindModal.classList.add("hidden");
     activePendingId = null;
+  }
+
+  function renderSnapshots() {
+    const snapshots = loadSnapshots();
+    snapshotList.innerHTML = "";
+    if (snapshots.length === 0) {
+      snapshotList.innerHTML = `<div class="snapshot-empty">暂无本地快照。清空、删空或云拉取覆盖前会自动生成快照，你也可以点击下方手动备份。</div>`;
+      return;
+    }
+
+    snapshots.forEach((snap) => {
+      const row = document.createElement("div");
+      row.className = "snapshot-item";
+      const parcelCount = Array.isArray(snap.parcels) ? snap.parcels.length : 0;
+      const pendCount = Array.isArray(snap.pendingItems) ? snap.pendingItems.length : 0;
+      row.innerHTML = `
+        <div class="snapshot-meta">
+          <div class="snapshot-reason">${escapeHtml(snap.reason)}（${parcelCount} 条快递 / ${pendCount} 条待发货）</div>
+          <div class="snapshot-time">${escapeHtml(formatTime(new Date(snap.createdAt)))}</div>
+        </div>
+        <button type="button" class="bind-btn">恢复</button>
+      `;
+      row.querySelector(".bind-btn").addEventListener("click", () => {
+        if (!isStateEmpty({ parcels, pendingItems })) {
+          createLocalSnapshot("恢复快照前自动备份");
+        }
+        parcels = JSON.parse(JSON.stringify(snap.parcels || []));
+        pendingItems = JSON.parse(JSON.stringify(snap.pendingItems || []));
+        persistState({ allowEmptyOverwrite: true });
+        render();
+        closeSnapshotModal();
+        showToast("已从本地快照恢复数据");
+      });
+      snapshotList.appendChild(row);
+    });
+  }
+
+  function openSnapshotModal() {
+    renderSnapshots();
+    snapshotModal.classList.remove("hidden");
+  }
+
+  function closeSnapshotModal() {
+    snapshotModal.classList.add("hidden");
   }
 
   function switchInputMode(mode) {
@@ -616,13 +809,14 @@
       showToast("当前没有已保存的记录");
       return;
     }
-    if (confirm("确定清空所有已保存的快递与待发货记录吗？")) {
+    if (confirm("确定清空所有已保存的快递与待发货记录吗？（清空前会自动留一份本地快照）")) {
+      createLocalSnapshot("清空全部前自动快照");
       parcels = [];
       pendingItems = [];
-      saveParcels();
-      savePendingItems();
+      persistState({ allowEmptyOverwrite: true });
+      CloudSyncGuard.pushNow({ isExplicit: true });
       render();
-      showToast("已清空所有记录");
+      showToast("已清空所有记录（可在快照中恢复）");
     }
   });
 
@@ -649,7 +843,7 @@
   btnDeleteParcel.addEventListener("click", () => {
     if (!activeTrackingNo) return;
     parcels = parcels.filter((p) => p.trackingNo !== activeTrackingNo);
-    saveParcels();
+    saveParcels({ allowEmptyOverwrite: true, snapshotReason: "删除快递前自动快照" });
     closeDetailModal();
     render();
     showToast("已删除该快递记录");
@@ -707,11 +901,27 @@
     }
   });
 
+  btnSnapshots.addEventListener("click", openSnapshotModal);
+  btnCloseSnapshot.addEventListener("click", closeSnapshotModal);
+  btnCloseSnapshotFooter.addEventListener("click", closeSnapshotModal);
+  snapshotModal.addEventListener("click", (e) => {
+    if (e.target === snapshotModal) closeSnapshotModal();
+  });
+  btnManualSnapshot.addEventListener("click", () => {
+    if (createLocalSnapshot("手动备份快照")) {
+      renderSnapshots();
+      showToast("已保存本地快照");
+    } else {
+      showToast("当前无数据可备份");
+    }
+  });
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       closeDetailModal();
       closeStationModal();
       closeBindModal();
+      closeSnapshotModal();
     }
   });
 
@@ -721,4 +931,5 @@
   }
 
   render();
+  CloudSyncGuard.initialPull();
 })();
