@@ -80,6 +80,27 @@ function extractPickupCode(text: string): string {
   return "";
 }
 
+function extractEtaFromTraces(timeline: Array<{ time: string; desc: string }>): string {
+  for (const node of timeline) {
+    const desc = node.desc || "";
+    // 例如："预计在【23日晚上】到达【无锡市】"
+    const bracketed = desc.match(/预计(?:在|于)?\s*【([^】]+)】\s*(前)?(到达|送达|派送)(?:\s*【([^】]+)】)?/);
+    if (bracketed) {
+      const timeStr = bracketed[1].trim();
+      const before = bracketed[2] || "";
+      const action = bracketed[3];
+      const place = bracketed[4] ? ` ${bracketed[4].trim()}` : "";
+      return `${timeStr}${before}${action}${place}`;
+    }
+    // 例如："预计明天18:00前送达" / "预计12月24日到达"
+    const plain = desc.match(/预计(?:在|于)?\s*([^，。；,!！]{2,20}?)(前)?(送达|到达|派送)/);
+    if (plain) {
+      return `${plain[1].trim()}${plain[2] || ""}${plain[3]}`;
+    }
+  }
+  return "";
+}
+
 function mapStateText(state: string, stateEx: string): { status: string; statusText: string } {
   if (stateEx === "202" || stateEx === "302" || stateEx === "311") {
     return { status: "arrived_station", statusText: "已到驿站" };
@@ -205,7 +226,8 @@ export default async (req: Request) => {
     statusText = "已到驿站";
   }
 
-  const etaText = String(data.DeliveryTime || data.EstimatedDeliveryTime || "").trim();
+  const topLevelEta = String(data.DeliveryTime || data.EstimatedDeliveryTime || data.ExpectTime || "").trim();
+  const etaText = topLevelEta || extractEtaFromTraces(timeline);
 
   return new Response(
     JSON.stringify({
