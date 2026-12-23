@@ -100,6 +100,7 @@
   let activePendingId = null;
   let toastTimer = null;
   let isAutoRefreshing = false;
+  let queuedAutoRefresh = false;
 
   function loadReceiveRegion() {
     try {
@@ -1066,11 +1067,15 @@
 
   // 打开页面自动刷新所有在途快递的真实物流
   async function autoRefreshAllTransit() {
-    if (isAutoRefreshing) return;
+    if (isAutoRefreshing) {
+      queuedAutoRefresh = true;
+      return;
+    }
     const targets = parcels.filter((p) => p.status !== "arrived_station");
     if (targets.length === 0) return;
 
     isAutoRefreshing = true;
+    queuedAutoRefresh = false;
     transitCount.textContent = `${targets.length} · 刷新中`;
     let updatedAny = false;
     let newlyArrivedCount = 0;
@@ -1103,6 +1108,10 @@
     } finally {
       isAutoRefreshing = false;
       render();
+      if (queuedAutoRefresh) {
+        queuedAutoRefresh = false;
+        autoRefreshAllTransit();
+      }
     }
   }
 
