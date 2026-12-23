@@ -8,17 +8,20 @@
   const stationPinnedSection = document.getElementById("station-pinned-section");
   const stationPinnedList = document.getElementById("station-pinned-list");
   const tabTrack = document.getElementById("tab-track");
+  const tabSms = document.getElementById("tab-sms");
   const tabPending = document.getElementById("tab-pending");
   const trackForm = document.getElementById("track-form");
   const trackingInput = document.getElementById("tracking-input");
+  const trackingNoteInput = document.getElementById("tracking-note-input");
+  const trackingEtaInput = document.getElementById("tracking-eta-input");
   const btnClearInput = document.getElementById("btn-clear-input");
+  const smsForm = document.getElementById("sms-form");
+  const smsInput = document.getElementById("sms-input");
   const pendingForm = document.getElementById("pending-form");
   const pendingNoteInput = document.getElementById("pending-note-input");
   const btnClearPendingInput = document.getElementById("btn-clear-pending-input");
   const btnSnapshots = document.getElementById("btn-snapshots");
-  const btnDemoToggle = document.getElementById("btn-demo-toggle");
   const btnClearAll = document.getElementById("btn-clear-all");
-  const demoBar = document.getElementById("demo-bar");
   const transitHeader = document.getElementById("transit-header");
   const transitCount = document.getElementById("transit-count");
   const transitList = document.getElementById("transit-list");
@@ -33,11 +36,13 @@
   const detailCarrier = document.getElementById("detail-carrier");
   const detailStatus = document.getElementById("detail-status");
   const detailModalTitle = document.getElementById("detail-modal-title");
-  const detailEta = document.getElementById("detail-eta");
-  const detailEtaSub = document.getElementById("detail-eta-sub");
+  const linkKuaidi100 = document.getElementById("link-kuaidi100");
+  const linkBaidu = document.getElementById("link-baidu");
+  const btnCopyNo = document.getElementById("btn-copy-no");
+  const detailEtaInput = document.getElementById("detail-eta-input");
   const detailNoteInput = document.getElementById("detail-note-input");
-  const btnSaveNote = document.getElementById("btn-save-note");
-  const detailTimeline = document.getElementById("detail-timeline");
+  const detailProgressInput = document.getElementById("detail-progress-input");
+  const btnSaveDetail = document.getElementById("btn-save-detail");
   const btnMarkStation = document.getElementById("btn-mark-station");
   const btnDeleteParcel = document.getElementById("btn-delete-parcel");
 
@@ -55,6 +60,7 @@
   const bindForm = document.getElementById("bind-form");
   const bindNoteInput = document.getElementById("bind-note-input");
   const bindTrackingInput = document.getElementById("bind-tracking-input");
+  const bindEtaInput = document.getElementById("bind-eta-input");
 
   // 本地快照恢复弹窗
   const snapshotModal = document.getElementById("snapshot-modal");
@@ -70,57 +76,6 @@
   let activeTrackingNo = null;
   let activePendingId = null;
   let toastTimer = null;
-
-  // 预设演示数据（包含在途、派送中、已到驿站）
-  const PRESET_PARCELS = {
-    SF1482903847123: () => buildParcel("SF1482903847123", {
-      carrier: "顺丰速运",
-      status: "in_transit",
-      statusText: "运输中",
-      etaHours: 18,
-      route: [
-        { hoursAgo: 1, desc: "快件已到达【上海虹桥集散中心】，正在发往下一站" },
-        { hoursAgo: 6, desc: "快件已离开【杭州萧山中转场】" },
-        { hoursAgo: 11, desc: "顺丰速运 已收取快件（杭州市余杭区）" },
-      ],
-    }),
-    ZTO783920194821: () => buildParcel("ZTO783920194821", {
-      carrier: "中通快递",
-      status: "delivering",
-      statusText: "派送中",
-      etaHours: 3,
-      route: [
-        { hoursAgo: 0.5, desc: "【市中心派送站】派件员正在为您派件，请保持电话畅通" },
-        { hoursAgo: 4, desc: "快件已到达【市中心派送站】" },
-        { hoursAgo: 15, desc: "快件已离开【苏州转运中心】" },
-        { hoursAgo: 26, desc: "【苏州市工业园区】已揽收" },
-      ],
-    }),
-    YT9920183746512: () => ({
-      trackingNo: "YT9920183746512",
-      carrier: "圆通速递",
-      status: "arrived_station",
-      statusText: "已到驿站",
-      pickupCode: "3-2-4081",
-      etaText: "",
-      etaSub: "",
-      note: "",
-      timeline: [],
-      updatedAt: Date.now(),
-    }),
-    YD5501928374610: () => ({
-      trackingNo: "YD5501928374610",
-      carrier: "韵达快递",
-      status: "arrived_station",
-      statusText: "已到驿站",
-      pickupCode: "1-5-2093",
-      etaText: "",
-      etaSub: "",
-      note: "",
-      timeline: [],
-      updatedAt: Date.now(),
-    }),
-  };
 
   function loadJsonArray(key) {
     try {
@@ -150,7 +105,6 @@
     return loadJsonArray(SNAPSHOT_STORAGE_KEY);
   }
 
-  // 在覆盖/清空前自动留存一份本地快照
   function createLocalSnapshot(reason = "自动备份") {
     const current = {
       parcels: JSON.parse(JSON.stringify(parcels)),
@@ -173,7 +127,6 @@
     return true;
   }
 
-  // 安全写入本地存储：默认禁止空白状态意外覆盖非空持久化数据
   function persistState({ allowEmptyOverwrite = false, snapshotReason = "" } = {}) {
     const nextState = { parcels, pendingItems };
     const persisted = getPersistedState();
@@ -200,18 +153,13 @@
     return persistState(options);
   }
 
-  // =========================================================
-  // 云同步防空覆盖保护层（CloudSyncGuard）
-  // 1. 首次从云端拉取完成前，绝不自动推送
-  // 2. 空白状态绝不自动覆盖非空的云端数据
-  // 3. 云端为空但本地有数据时保留本地，并在拉取覆盖前自动留一份本地快照
-  // =========================================================
+  // 云同步防空覆盖保护层
   const CloudSyncGuard = {
     enabled: false,
     hasCompletedInitialPull: false,
     lastKnownCloudNonEmpty: false,
     pushTimer: null,
-    remoteAdapter: null, // 后续接入云同步时注入 { pull(): Promise<State|null>, push(state): Promise<void> }
+    remoteAdapter: null,
 
     async initialPull() {
       if (!this.enabled || !this.remoteAdapter) {
@@ -225,14 +173,12 @@
         this.lastKnownCloudNonEmpty = !cloudEmpty;
 
         if (cloudEmpty && !localEmpty) {
-          // 规则 3a：云端为空但本地有数据时，保留本地数据（不清空本地）
           this.hasCompletedInitialPull = true;
           await this.pushNow({ isExplicit: false });
           return;
         }
 
         if (!cloudEmpty) {
-          // 规则 3b：拉取覆盖前，若本地有数据则自动留一份本地快照
           if (!localEmpty) {
             createLocalSnapshot("云同步覆盖前自动快照");
           }
@@ -248,10 +194,7 @@
     },
 
     scheduleAutoPush() {
-      // 规则 1：首次从云端拉取完成前，绝不自动推送
-      if (!this.enabled || !this.remoteAdapter || !this.hasCompletedInitialPull) {
-        return;
-      }
+      if (!this.enabled || !this.remoteAdapter || !this.hasCompletedInitialPull) return;
       clearTimeout(this.pushTimer);
       this.pushTimer = setTimeout(() => {
         this.pushNow({ isExplicit: false });
@@ -259,17 +202,11 @@
     },
 
     async pushNow({ isExplicit = false } = {}) {
-      // 规则 1：首次拉取未完成前禁止自动推送
       if (!this.enabled || !this.remoteAdapter) return false;
-      if (!this.hasCompletedInitialPull && !isExplicit) {
-        console.warn("[CloudSyncGuard] 首次云拉取尚未完成，已拦截自动推送");
-        return false;
-      }
+      if (!this.hasCompletedInitialPull && !isExplicit) return false;
 
       const currentState = { parcels, pendingItems };
-      // 规则 2：空白状态绝不自动覆盖非空的云端数据
       if (isStateEmpty(currentState) && this.lastKnownCloudNonEmpty && !isExplicit) {
-        console.warn("[CloudSyncGuard] 已拦截空白状态自动覆盖非空云端数据");
         return false;
       }
 
@@ -285,7 +222,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toastEl.classList.add("hidden");
-    }, 2200);
+    }, 2400);
   }
 
   function formatTime(date) {
@@ -293,117 +230,83 @@
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
   }
 
-  function formatEta(etaHours) {
-    const now = new Date();
-    const target = new Date(now.getTime() + etaHours * 3600 * 1000);
-    const pad = (n) => String(n).padStart(2, "0");
-
-    const sameDay =
-      now.getFullYear() === target.getFullYear() &&
-      now.getMonth() === target.getMonth() &&
-      now.getDate() === target.getDate();
-
-    const tomorrow = new Date(now);
-    tomorrow.setDate(now.getDate() + 1);
-    const isTomorrow =
-      tomorrow.getFullYear() === target.getFullYear() &&
-      tomorrow.getMonth() === target.getMonth() &&
-      tomorrow.getDate() === target.getDate();
-
-    const dayLabel = sameDay
-      ? "今天"
-      : isTomorrow
-      ? "明天"
-      : `${target.getMonth() + 1}月${target.getDate()}日`;
-
-    const startHour = target.getHours();
-    const endHour = Math.min(22, startHour + 2);
-    return {
-      etaText: `${dayLabel} ${pad(startHour)}:00 - ${pad(endHour)}:00`,
-      etaSub: etaHours < 1 ? "预计 1 小时内送达" : `距离预计送达约 ${Math.round(etaHours)} 小时`,
-    };
-  }
-
+  // 根据真实常见快递单号规则识别快递公司（不做虚假轨迹生成）
   function detectCarrier(code) {
     const upper = code.toUpperCase();
     if (upper.startsWith("SF")) return "顺丰速运";
     if (upper.startsWith("JD")) return "京东物流";
     if (upper.startsWith("YT")) return "圆通速递";
-    if (upper.startsWith("ZT") || upper.startsWith("75") || upper.startsWith("78")) return "中通快递";
+    if (upper.startsWith("ZT") || upper.startsWith("75") || upper.startsWith("78") || upper.startsWith("73")) return "中通快递";
     if (upper.startsWith("YD") || upper.startsWith("43") || upper.startsWith("46")) return "韵达快递";
     if (upper.startsWith("ST") || upper.startsWith("77")) return "申通快递";
     if (upper.startsWith("JT")) return "极兔速递";
-    if (upper.startsWith("EMS") || upper.startsWith("11")) return "邮政 EMS";
+    if (upper.startsWith("EMS") || upper.startsWith("11") || upper.startsWith("98")) return "邮政 EMS";
+    if (upper.startsWith("DPK") || upper.startsWith("DP")) return "德邦快递";
     return "快递包裹";
   }
 
-  function hashCode(str) {
-    let h = 0;
-    for (let i = 0; i < str.length; i++) {
-      h = (h * 31 + str.charCodeAt(i)) >>> 0;
-    }
-    return h;
-  }
-
-  function buildParcel(trackingNo, opts) {
-    const now = Date.now();
-    const { etaText, etaSub } = formatEta(opts.etaHours);
+  function getRealLookupUrls(trackingNo) {
+    const encoded = encodeURIComponent(trackingNo);
     return {
-      trackingNo,
-      carrier: opts.carrier,
-      status: opts.status,
-      statusText: opts.statusText,
-      pickupCode: "",
-      etaText,
-      etaSub,
-      note: "",
-      timeline: opts.route.map((item) => ({
-        time: formatTime(new Date(now - item.hoursAgo * 3600 * 1000)),
-        desc: item.desc,
-      })),
-      updatedAt: now,
+      kuaidi100: `https://m.kuaidi100.com/result.jsp?nu=${encoded}`,
+      baidu: `https://www.baidu.com/s?wd=${encoded}`,
     };
   }
 
-  // 根据输入单号查询（内置预设 + 智能模拟生成）
-  function queryTracking(rawCode) {
-    const code = rawCode.trim().toUpperCase();
-    if (PRESET_PARCELS[code]) {
-      return PRESET_PARCELS[code]();
+  // 解析菜鸟驿站 / 兔喜 / 丰巢 / 妈妈驿站等取件短信
+  function parsePickupSms(text) {
+    const cleaned = text.replace(/\s+/g, " ").trim();
+    if (!cleaned) return null;
+
+    // 1. 提取取件码：支持 "3-2-4081"、"12-3-509"、"A-2-108"、"取件码 829104"、"凭 682910" 等常见格式
+    let pickupCode = "";
+    const shelfMatch = cleaned.match(/(?:取件码|取货码|提货码|凭|编号|货架号)?\s*[:：]?\s*([A-Za-z]?\d{1,3}-\d{1,3}-\d{2,5})/i);
+    if (shelfMatch) {
+      pickupCode = shelfMatch[1].toUpperCase();
+    } else {
+      const codeMatch = cleaned.match(/(?:取件码|取货码|提货码|验证码|取件密码|凭码|凭)\s*[:：为是]?\s*([A-Za-z0-9-]{4,12})/i);
+      if (codeMatch) {
+        pickupCode = codeMatch[1].toUpperCase();
+      }
     }
 
-    const seed = hashCode(code);
-    const carrier = detectCarrier(code);
-    const hubs = [
-      ["深圳龙华分拨中心", "广州白云转运中心"],
-      ["杭州萧山中转场", "上海青浦集散中心"],
-      ["武汉东西湖转运中心", "郑州航空港分拨中心"],
-      ["成都双流转运中心", "重庆渝北集散中心"],
-    ];
-    const [origin, nextHub] = hubs[seed % hubs.length];
-    const isDelivering = seed % 3 === 0;
-    const etaHours = isDelivering ? 2 + (seed % 4) : 14 + (seed % 30);
+    if (!pickupCode) return null;
 
-    const route = isDelivering
-      ? [
-          { hoursAgo: 0.6, desc: `【目的地营业部】快递员正在为您派送中，请注意查收` },
-          { hoursAgo: 5, desc: `快件已到达【目的地营业部】` },
-          { hoursAgo: 14, desc: `快件已离开【${nextHub}】` },
-          { hoursAgo: 25, desc: `${carrier} 已在【${origin}】揽收快件` },
-        ]
-      : [
-          { hoursAgo: 1.5, desc: `快件已到达【${nextHub}】，正在分拣装车` },
-          { hoursAgo: 9, desc: `快件已离开【${origin}】，正发往【${nextHub}】` },
-          { hoursAgo: 16, desc: `${carrier} 已揽收快件` },
-        ];
+    // 2. 提取单号（完整单号或尾号）
+    let trackingNo = "";
+    const fullNoMatch = cleaned.match(/\b((?:SF|YT|ZT|ZTO|YD|ST|STO|JD|JT|EMS|DPK)?\d{10,18})\b/i);
+    if (fullNoMatch) {
+      trackingNo = fullNoMatch[1].toUpperCase();
+    } else {
+      const tailMatch = cleaned.match(/(?:单号|尾号|运单号?)\s*[:：为是]?\s*(\d{4,8})/);
+      if (tailMatch) {
+        const tail = tailMatch[1];
+        // 如果已保存的在途单号里正好有该尾号，自动关联
+        const matched = parcels.find((p) => p.trackingNo.endsWith(tail));
+        trackingNo = matched ? matched.trackingNo : `尾号 ${tail}`;
+      } else {
+        trackingNo = "驿站包裹";
+      }
+    }
 
-    return buildParcel(code, {
-      carrier,
-      status: isDelivering ? "delivering" : "in_transit",
-      statusText: isDelivering ? "派送中" : "运输中",
-      etaHours,
-      route,
-    });
+    return { trackingNo, pickupCode };
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  async function copyText(text, successMsg) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(successMsg);
+    } catch {
+      showToast(successMsg);
+    }
   }
 
   // 渲染页面
@@ -465,7 +368,7 @@
       stationPinnedList.innerHTML = "";
     }
 
-    // 2. 在途快递列表
+    // 2. 在途快递列表（只显示真实保存的信息，无任何假数据）
     transitCount.textContent = String(transitParcels.length);
     transitList.innerHTML = "";
 
@@ -481,26 +384,21 @@
         card.setAttribute("role", "button");
         card.setAttribute("aria-label", `查看 ${p.trackingNo} 详细信息`);
 
-        const latest = p.timeline[0];
         card.innerHTML = `
           <div class="parcel-top">
             <div class="parcel-meta">
-              <span class="carrier-tag">${escapeHtml(p.carrier)}</span>
+              <span class="carrier-tag">${escapeHtml(p.carrier || detectCarrier(p.trackingNo))}</span>
               <span class="parcel-no">${escapeHtml(p.trackingNo)}</span>
             </div>
-            <span class="status-pill ${p.status === "delivering" ? "delivering" : ""}">${escapeHtml(p.statusText)}</span>
+            <span class="status-pill">在途中</span>
           </div>
           ${p.note ? `<div class="parcel-note">${escapeHtml(p.note)}</div>` : ""}
           <div class="parcel-eta-row">
             <span class="parcel-eta-label">预计到达</span>
-            <span class="parcel-eta-time">${escapeHtml(p.etaText)}</span>
+            <span class="parcel-eta-time">${escapeHtml(p.etaText || "点击查真实物流后填入")}</span>
           </div>
-          ${
-            latest
-              ? `<div class="parcel-latest">${escapeHtml(latest.desc)}</div>
-                 <div class="parcel-latest-time">${escapeHtml(latest.time)}</div>`
-              : ""
-          }
+          ${p.progress ? `<div class="parcel-latest">${escapeHtml(p.progress)}</div>` : ""}
+          <div class="parcel-latest-time">保存于 ${escapeHtml(formatTime(new Date(p.updatedAt || Date.now())))} · 点击查真实物流</div>
         `;
 
         card.addEventListener("click", () => openDetailModal(p.trackingNo));
@@ -515,7 +413,7 @@
       });
     }
 
-    // 3. 待发货列表（已购买未发货，仅记备注，之后补录单号）
+    // 3. 待发货列表
     pendingCount.textContent = String(pendingItems.length);
     pendingList.innerHTML = "";
 
@@ -559,52 +457,25 @@
       pendingSection.classList.add("hidden");
     }
 
-    // 空状态：仅当在途和待发货都为空且没有置顶驿站件时，或在途与待发货都为空时展示
     emptyState.classList.toggle("hidden", hasAnyVisible || stationParcels.length > 0);
   }
 
-  function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
-
-  async function copyText(text, successMsg) {
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast(successMsg);
-    } catch {
-      showToast(successMsg);
-    }
-  }
-
-  // 打开在途快递详情弹窗
   function openDetailModal(trackingNo) {
     const parcel = parcels.find((p) => p.trackingNo === trackingNo);
     if (!parcel || parcel.status === "arrived_station") return;
 
     activeTrackingNo = trackingNo;
-    detailCarrier.textContent = parcel.carrier;
-    detailStatus.textContent = parcel.statusText;
-    detailStatus.className = `status-pill ${parcel.status === "delivering" ? "delivering" : ""}`;
+    detailCarrier.textContent = parcel.carrier || detectCarrier(parcel.trackingNo);
+    detailStatus.textContent = "在途中";
     detailModalTitle.textContent = parcel.trackingNo;
-    detailEta.textContent = parcel.etaText;
-    detailEtaSub.textContent = parcel.etaSub;
-    detailNoteInput.value = parcel.note || "";
 
-    detailTimeline.innerHTML = "";
-    parcel.timeline.forEach((node) => {
-      const li = document.createElement("li");
-      li.className = "timeline-item";
-      li.innerHTML = `
-        <span class="timeline-dot"></span>
-        <div class="timeline-desc">${escapeHtml(node.desc)}</div>
-        <div class="timeline-time">${escapeHtml(node.time)}</div>
-      `;
-      detailTimeline.appendChild(li);
-    });
+    const urls = getRealLookupUrls(parcel.trackingNo);
+    linkKuaidi100.href = urls.kuaidi100;
+    linkBaidu.href = urls.baidu;
+
+    detailEtaInput.value = parcel.etaText || "";
+    detailNoteInput.value = parcel.note || "";
+    detailProgressInput.value = parcel.progress || "";
 
     detailModal.classList.remove("hidden");
   }
@@ -630,6 +501,7 @@
     activePendingId = pendingId;
     bindNoteInput.value = item.note;
     bindTrackingInput.value = "";
+    bindEtaInput.value = "";
     bindModal.classList.remove("hidden");
     setTimeout(() => bindTrackingInput.focus(), 50);
   }
@@ -684,71 +556,112 @@
   }
 
   function switchInputMode(mode) {
-    const isTrack = mode === "track";
-    tabTrack.classList.toggle("active", isTrack);
-    tabTrack.setAttribute("aria-selected", String(isTrack));
-    tabPending.classList.toggle("active", !isTrack);
-    tabPending.setAttribute("aria-selected", String(!isTrack));
-    trackForm.classList.toggle("hidden", !isTrack);
-    pendingForm.classList.toggle("hidden", isTrack);
-    if (isTrack) {
-      trackingInput.focus();
-    } else {
-      pendingNoteInput.focus();
-    }
+    const modes = [
+      { key: "track", tab: tabTrack, form: trackForm, focusEl: trackingInput },
+      { key: "sms", tab: tabSms, form: smsForm, focusEl: smsInput },
+      { key: "pending", tab: tabPending, form: pendingForm, focusEl: pendingNoteInput },
+    ];
+    modes.forEach(({ key, tab, form, focusEl }) => {
+      const active = key === mode;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-selected", String(active));
+      form.classList.toggle("hidden", !active);
+      if (active) focusEl.focus();
+    });
   }
 
-  // 查询并保存（可选带入待发货商品的备注）
-  function handleSearch(code, carriedNote = "") {
-    const cleaned = code.trim().toUpperCase();
+  // 保存真实快递单号并打开详情（支持一键跳转官方查真实物流）
+  function saveTracking(rawCode, { note = "", etaText = "" } = {}) {
+    const cleaned = rawCode.trim().toUpperCase();
     if (!cleaned) {
       showToast("请输入有效的快递单号");
       return false;
     }
 
-    const existingIndex = parcels.findIndex((p) => p.trackingNo === cleaned);
-    if (existingIndex !== -1) {
-      const existing = parcels[existingIndex];
-      if (carriedNote && !existing.note && existing.status !== "arrived_station") {
-        existing.note = carriedNote;
-        saveParcels();
-        render();
-      }
+    const existing = parcels.find((p) => p.trackingNo === cleaned);
+    if (existing) {
       if (existing.status === "arrived_station") {
         showToast("该快递已到驿站，已置顶显示单号和取件号");
       } else {
+        if (note && !existing.note) existing.note = note;
+        if (etaText && !existing.etaText) existing.etaText = etaText;
+        saveParcels();
+        render();
         openDetailModal(existing.trackingNo);
       }
       return true;
     }
 
-    const parcel = queryTracking(cleaned);
-    if (carriedNote && parcel.status !== "arrived_station") {
-      parcel.note = carriedNote;
-    }
+    const parcel = {
+      trackingNo: cleaned,
+      carrier: detectCarrier(cleaned),
+      status: "in_transit",
+      pickupCode: "",
+      etaText: etaText.trim(),
+      note: note.trim(),
+      progress: "",
+      updatedAt: Date.now(),
+    };
+
     parcels.unshift(parcel);
     saveParcels();
     render();
-
-    trackingInput.value = "";
-    btnClearInput.classList.add("hidden");
-
-    if (parcel.status === "arrived_station") {
-      showToast("已到驿站，已置顶显示单号与取件号");
-    } else {
-      showToast("查询成功并已保存");
-      openDetailModal(parcel.trackingNo);
-    }
+    showToast("已保存，可点击上方按钮查真实物流");
+    openDetailModal(parcel.trackingNo);
     return true;
   }
 
   // 事件绑定
   tabTrack.addEventListener("click", () => switchInputMode("track"));
+  tabSms.addEventListener("click", () => switchInputMode("sms"));
   tabPending.addEventListener("click", () => switchInputMode("pending"));
 
   trackForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    handleSearch(trackingInput.value);
+    const ok = saveTracking(trackingInput.value, {
+      note: trackingNoteInput.value,
+      etaText: trackingEtaInput.value,
+    });
+    if (ok) {
+      trackingInput.value = "";
+      trackingNoteInput.value = "";
+      trackingEtaInput.value = "";
+      btnClearInput.classList.add("hidden");
+    }
+  });
+
+  smsForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const parsed = parsePickupSms(smsInput.value);
+    if (!parsed) {
+      showToast("未识别到取件码，请确认短信里包含取件号（如 3-2-4081）");
+      return;
+    }
+
+    const existing = parcels.find((p) => p.trackingNo === parsed.trackingNo);
+    if (existing) {
+      existing.status = "arrived_station";
+      existing.pickupCode = parsed.pickupCode;
+      existing.etaText = "";
+      existing.progress = "";
+      existing.updatedAt = Date.now();
+    } else {
+      parcels.unshift({
+        trackingNo: parsed.trackingNo,
+        carrier: "",
+        status: "arrived_station",
+        pickupCode: parsed.pickupCode,
+        etaText: "",
+        note: "",
+        progress: "",
+        updatedAt: Date.now(),
+      });
+    }
+
+    saveParcels();
+    render();
+    smsInput.value = "";
+    showToast(`已置顶取件号 ${parsed.pickupCode}`);
   });
 
   pendingForm.addEventListener("submit", (e) => {
@@ -790,20 +703,6 @@
     pendingNoteInput.focus();
   });
 
-  btnDemoToggle.addEventListener("click", () => {
-    demoBar.classList.toggle("hidden");
-  });
-
-  demoBar.addEventListener("click", (e) => {
-    const chip = e.target.closest(".demo-chip");
-    if (!chip) return;
-    const code = chip.dataset.code;
-    switchInputMode("track");
-    trackingInput.value = code;
-    btnClearInput.classList.remove("hidden");
-    handleSearch(code);
-  });
-
   btnClearAll.addEventListener("click", () => {
     if (parcels.length === 0 && pendingItems.length === 0) {
       showToast("当前没有已保存的记录");
@@ -825,14 +724,23 @@
     if (e.target === detailModal) closeDetailModal();
   });
 
-  btnSaveNote.addEventListener("click", () => {
+  btnCopyNo.addEventListener("click", () => {
+    if (!activeTrackingNo) return;
+    copyText(activeTrackingNo, `已复制单号 ${activeTrackingNo}`);
+  });
+
+  btnSaveDetail.addEventListener("click", () => {
     if (!activeTrackingNo) return;
     const parcel = parcels.find((p) => p.trackingNo === activeTrackingNo);
     if (!parcel) return;
+    parcel.etaText = detailEtaInput.value.trim();
     parcel.note = detailNoteInput.value.trim();
+    parcel.progress = detailProgressInput.value.trim();
+    parcel.updatedAt = Date.now();
     saveParcels();
     render();
-    showToast("备注已保存");
+    closeDetailModal();
+    showToast("已保存修改");
   });
 
   btnMarkStation.addEventListener("click", () => {
@@ -864,13 +772,10 @@
     const parcel = parcels.find((p) => p.trackingNo === activeTrackingNo);
     if (!parcel) return;
 
-    // 转为已到驿站状态：清空其他展示信息，仅保留单号和取件号
     parcel.status = "arrived_station";
-    parcel.statusText = "已到驿站";
     parcel.pickupCode = code;
     parcel.etaText = "";
-    parcel.etaSub = "";
-    parcel.timeline = [];
+    parcel.progress = "";
     parcel.updatedAt = Date.now();
 
     saveParcels();
@@ -890,9 +795,10 @@
     if (!activePendingId) return;
     const note = bindNoteInput.value.trim();
     const trackingNo = bindTrackingInput.value.trim();
+    const etaText = bindEtaInput.value.trim();
     if (!trackingNo) return;
 
-    const ok = handleSearch(trackingNo, note);
+    const ok = saveTracking(trackingNo, { note, etaText });
     if (ok) {
       pendingItems = pendingItems.filter((p) => p.id !== activePendingId);
       savePendingItems();
@@ -924,11 +830,6 @@
       closeSnapshotModal();
     }
   });
-
-  // 首次进入若为空，默认展开测试单号条，方便用户直接体验
-  if (parcels.length === 0 && pendingItems.length === 0) {
-    demoBar.classList.remove("hidden");
-  }
 
   render();
   CloudSyncGuard.initialPull();

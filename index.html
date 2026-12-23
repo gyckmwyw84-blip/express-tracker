@@ -35,13 +35,6 @@
             <path d="M12 7v5l4 2"/>
           </svg>
         </button>
-        <button id="btn-demo-toggle" class="icon-btn" title="示例单号" aria-label="示例单号">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"/>
-            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
-            <path d="M12 17h.01"/>
-          </svg>
-        </button>
         <button id="btn-clear-all" class="icon-btn" title="清空已保存记录" aria-label="清空已保存记录">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 6h18"/>
@@ -57,29 +50,58 @@
       <div id="station-pinned-list" class="station-pinned-list"></div>
     </section>
 
-    <!-- 输入查询栏 -->
+    <!-- 输入区：三种真实高频入口 -->
     <section class="search-section">
       <div class="mode-tabs" role="tablist" aria-label="添加方式">
-        <button type="button" id="tab-track" class="mode-tab active" role="tab" aria-selected="true">查快递单号</button>
+        <button type="button" id="tab-track" class="mode-tab active" role="tab" aria-selected="true">存快递单号</button>
+        <button type="button" id="tab-sms" class="mode-tab" role="tab" aria-selected="false">粘取件短信</button>
         <button type="button" id="tab-pending" class="mode-tab" role="tab" aria-selected="false">记待发货</button>
       </div>
 
-      <!-- 模式 1：输入快递单号 -->
-      <form id="track-form" class="search-form" autocomplete="off">
-        <div class="input-wrap">
-          <input
-            id="tracking-input"
-            type="text"
-            placeholder="输入快递单号（如 SF1482903847123）"
-            aria-label="快递单号"
-            required
-          />
-          <button type="button" id="btn-clear-input" class="input-clear hidden" aria-label="清除输入">×</button>
+      <!-- 模式 1：输入真实快递单号 -->
+      <form id="track-form" class="search-form-stack" autocomplete="off">
+        <div class="search-form">
+          <div class="input-wrap">
+            <input
+              id="tracking-input"
+              type="text"
+              placeholder="输入真实快递单号（自动识别快递公司）"
+              aria-label="快递单号"
+              required
+            />
+            <button type="button" id="btn-clear-input" class="input-clear hidden" aria-label="清除输入">×</button>
+          </div>
+          <button type="submit" class="primary-btn">保存并查看</button>
         </div>
-        <button type="submit" class="primary-btn">查询并保存</button>
+        <div class="optional-fields">
+          <input
+            id="tracking-note-input"
+            type="text"
+            placeholder="备注：买了什么（选填）"
+            maxlength="30"
+          />
+          <input
+            id="tracking-eta-input"
+            type="text"
+            placeholder="预计到达（如：明天下午，选填）"
+            maxlength="24"
+          />
+        </div>
       </form>
 
-      <!-- 模式 2：记录未发货商品备注 -->
+      <!-- 模式 2：粘贴驿站取件短信，自动识别单号与取件码并置顶 -->
+      <form id="sms-form" class="search-form-stack hidden" autocomplete="off">
+        <textarea
+          id="sms-input"
+          class="sms-textarea"
+          rows="3"
+          placeholder="把菜鸟驿站 / 兔喜 / 丰巢等取件短信整段粘进来，自动提取单号和取件号并置顶"
+          required
+        ></textarea>
+        <button type="submit" class="primary-btn full-width-btn">识别取件号并置顶</button>
+      </form>
+
+      <!-- 模式 3：记录未发货商品备注 -->
       <form id="pending-form" class="search-form hidden" autocomplete="off">
         <div class="input-wrap">
           <input
@@ -94,15 +116,6 @@
         </div>
         <button type="submit" class="primary-btn">记下来</button>
       </form>
-
-      <!-- 快速测试示例条 -->
-      <div id="demo-bar" class="demo-bar hidden">
-        <span class="demo-label">测试单号：</span>
-        <button type="button" class="demo-chip" data-code="SF1482903847123">顺丰(在途)</button>
-        <button type="button" class="demo-chip" data-code="ZTO783920194821">中通(派送中)</button>
-        <button type="button" class="demo-chip" data-code="YT9920183746512">圆通(已到驿站)</button>
-        <button type="button" class="demo-chip" data-code="YD5501928374610">韵达(已到驿站)</button>
-      </div>
     </section>
 
     <!-- 在途快递与待发货列表 -->
@@ -134,7 +147,7 @@
           </svg>
         </div>
         <p class="empty-title">暂无快递记录</p>
-        <p class="empty-desc">输入单号可查看物流详情与预计到达时间，或切换到「记待发货」先记录商品备注</p>
+        <p class="empty-desc">输入真实单号保存并一键查真实物流，或粘贴取件短信自动置顶取件码</p>
       </div>
     </main>
   </div>
@@ -145,31 +158,42 @@
       <div class="modal-header">
         <div>
           <div class="modal-carrier-row">
-            <span id="detail-carrier" class="carrier-tag">顺丰速运</span>
-            <span id="detail-status" class="status-pill">运输中</span>
+            <span id="detail-carrier" class="carrier-tag">快递包裹</span>
+            <span id="detail-status" class="status-pill">在途中</span>
           </div>
-          <h3 id="detail-modal-title" class="modal-tracking-no">SF1482903847123</h3>
+          <h3 id="detail-modal-title" class="modal-tracking-no">SF0000000000</h3>
         </div>
         <button type="button" id="btn-close-detail" class="close-btn" aria-label="关闭">×</button>
       </div>
 
-      <!-- 预计到达时间高亮卡 -->
-      <div class="eta-card">
-        <div class="eta-label">预计到达时间</div>
-        <div id="detail-eta" class="eta-value">明天 14:00 - 18:00</div>
-        <div id="detail-eta-sub" class="eta-sub">距离预计送达还有约 22 小时</div>
+      <!-- 一键查询真实物流 -->
+      <div class="real-lookup-card">
+        <div class="real-lookup-title">查看真实实时物流（跳转官方查询）</div>
+        <div class="real-lookup-actions">
+          <a id="link-kuaidi100" class="lookup-link primary-link" target="_blank" rel="noopener noreferrer">快递100 查真实物流</a>
+          <a id="link-baidu" class="lookup-link" target="_blank" rel="noopener noreferrer">百度快递查询</a>
+          <button type="button" id="btn-copy-no" class="lookup-link">复制单号</button>
+        </div>
       </div>
 
-      <!-- 备注 -->
-      <div class="note-row">
-        <input id="detail-note-input" type="text" placeholder="添加包裹备注（如：蓝牙耳机）" maxlength="30" />
-        <button type="button" id="btn-save-note" class="ghost-btn">保存备注</button>
+      <!-- 预计到达时间 & 备注 & 物流记录（全部由真实信息保存，绝不编造） -->
+      <div class="detail-form-group">
+        <label for="detail-eta-input" class="field-label">预计到达时间</label>
+        <input id="detail-eta-input" type="text" placeholder="查看真实物流后填入，如：12月25日 下午" maxlength="30" />
       </div>
 
-      <!-- 物流轨迹 -->
-      <div class="timeline-section">
-        <div class="timeline-title">物流详细信息</div>
-        <ol id="detail-timeline" class="timeline"></ol>
+      <div class="detail-form-group">
+        <label for="detail-note-input" class="field-label">商品备注</label>
+        <input id="detail-note-input" type="text" placeholder="如：蓝牙耳机、冬季外套" maxlength="30" />
+      </div>
+
+      <div class="detail-form-group">
+        <label for="detail-progress-input" class="field-label">最新真实进展（选填）</label>
+        <input id="detail-progress-input" type="text" placeholder="如：已到达杭州转运中心 / 正在派送中" maxlength="60" />
+      </div>
+
+      <div class="detail-save-row">
+        <button type="button" id="btn-save-detail" class="primary-btn full-width-btn">保存修改</button>
       </div>
 
       <!-- 底部操作 -->
@@ -188,14 +212,13 @@
         <button type="button" id="btn-close-station" class="close-btn" aria-label="关闭">×</button>
       </div>
       <p class="modal-hint">到达驿站后，该快递将自动置顶，仅显示单号和取件号，隐藏其他信息。</p>
-      <form id="station-form" class="station-form">
+      <form id="station-form" class="station-form" autocomplete="off">
         <label for="pickup-code-input" class="field-label">取件号</label>
         <input
           id="pickup-code-input"
           type="text"
           placeholder="例如：3-2-4081"
           required
-          autocomplete="off"
         />
         <div class="modal-footer">
           <button type="button" id="btn-cancel-station" class="ghost-btn">取消</button>
@@ -212,26 +235,17 @@
         <h3 id="bind-modal-title">填写快递单号</h3>
         <button type="button" id="btn-close-bind" class="close-btn" aria-label="关闭">×</button>
       </div>
-      <p class="modal-hint">商家发货后输入单号，将自动查询物流与预计到达时间，并保留你的商品备注。</p>
+      <p class="modal-hint">商家发货后输入真实单号，将保留你的商品备注并转入在途追踪。</p>
       <form id="bind-form" class="station-form" autocomplete="off">
         <label for="bind-note-input" class="field-label">商品备注</label>
-        <input
-          id="bind-note-input"
-          type="text"
-          class="bind-note-input"
-          maxlength="40"
-          required
-        />
+        <input id="bind-note-input" type="text" class="bind-note-input" maxlength="40" required />
         <label for="bind-tracking-input" class="field-label">快递单号</label>
-        <input
-          id="bind-tracking-input"
-          type="text"
-          placeholder="例如：SF1482903847123"
-          required
-        />
+        <input id="bind-tracking-input" type="text" placeholder="输入真实快递单号" required />
+        <label for="bind-eta-input" class="field-label">预计到达时间（选填）</label>
+        <input id="bind-eta-input" type="text" class="bind-note-input" placeholder="如：明天下午" maxlength="24" />
         <div class="modal-footer">
           <button type="button" id="btn-cancel-bind" class="ghost-btn">取消</button>
-          <button type="submit" class="primary-btn">查询并转入追踪</button>
+          <button type="submit" class="primary-btn">保存并转入追踪</button>
         </div>
       </form>
     </div>
