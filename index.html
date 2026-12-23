@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="快递追踪" />
+  <meta name="theme-color" content="#111827" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>极简快递追踪</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部栏 -->
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+            <path d="m3.3 7 8.7 5 8.7-5"/>
+            <path d="M12 22V12"/>
+          </svg>
+        </span>
+        <h1>快递追踪</h1>
+      </div>
+      <div class="header-actions">
+        <button id="btn-demo-toggle" class="icon-btn" title="示例单号" aria-label="示例单号">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <path d="M12 17h.01"/>
+          </svg>
+        </button>
+        <button id="btn-clear-all" class="icon-btn" title="清空已保存记录" aria-label="清空已保存记录">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6h18"/>
+            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
+            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 置顶区域：已到驿站（严格仅显示单号与取件号，不显示其他信息） -->
+    <section id="station-pinned-section" class="station-pinned-section hidden" aria-label="已到驿站置顶">
+      <div id="station-pinned-list" class="station-pinned-list"></div>
+    </section>
+
+    <!-- 输入查询栏 -->
+    <section class="search-section">
+      <div class="mode-tabs" role="tablist" aria-label="添加方式">
+        <button type="button" id="tab-track" class="mode-tab active" role="tab" aria-selected="true">查快递单号</button>
+        <button type="button" id="tab-pending" class="mode-tab" role="tab" aria-selected="false">记待发货</button>
+      </div>
+
+      <!-- 模式 1：输入快递单号 -->
+      <form id="track-form" class="search-form" autocomplete="off">
+        <div class="input-wrap">
+          <input
+            id="tracking-input"
+            type="text"
+            placeholder="输入快递单号（如 SF1482903847123）"
+            aria-label="快递单号"
+            required
+          />
+          <button type="button" id="btn-clear-input" class="input-clear hidden" aria-label="清除输入">×</button>
+        </div>
+        <button type="submit" class="primary-btn">查询并保存</button>
+      </form>
+
+      <!-- 模式 2：记录未发货商品备注 -->
+      <form id="pending-form" class="search-form hidden" autocomplete="off">
+        <div class="input-wrap">
+          <input
+            id="pending-note-input"
+            type="text"
+            placeholder="输入买了什么（如：蓝牙耳机、冬季外套）"
+            aria-label="待发货商品备注"
+            maxlength="40"
+            required
+          />
+          <button type="button" id="btn-clear-pending-input" class="input-clear hidden" aria-label="清除输入">×</button>
+        </div>
+        <button type="submit" class="primary-btn">记下来</button>
+      </form>
+
+      <!-- 快速测试示例条 -->
+      <div id="demo-bar" class="demo-bar hidden">
+        <span class="demo-label">测试单号：</span>
+        <button type="button" class="demo-chip" data-code="SF1482903847123">顺丰(在途)</button>
+        <button type="button" class="demo-chip" data-code="ZTO783920194821">中通(派送中)</button>
+        <button type="button" class="demo-chip" data-code="YT9920183746512">圆通(已到驿站)</button>
+        <button type="button" class="demo-chip" data-code="YD5501928374610">韵达(已到驿站)</button>
+      </div>
+    </section>
+
+    <!-- 在途快递与待发货列表 -->
+    <main class="main-content">
+      <section id="transit-section">
+        <div class="section-header" id="transit-header">
+          <h2>在途快递</h2>
+          <span id="transit-count" class="count-badge">0</span>
+        </div>
+
+        <div id="transit-list" class="transit-list"></div>
+      </section>
+
+      <section id="pending-section" class="pending-section hidden">
+        <div class="section-header">
+          <h2>待发货</h2>
+          <span id="pending-count" class="count-badge">0</span>
+        </div>
+
+        <div id="pending-list" class="pending-list"></div>
+      </section>
+
+      <div id="empty-state" class="empty-state">
+        <div class="empty-icon" aria-hidden="true">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="14" x="3" y="5" rx="2"/>
+            <path d="M3 10h18"/>
+            <path d="M8 15h4"/>
+          </svg>
+        </div>
+        <p class="empty-title">暂无快递记录</p>
+        <p class="empty-desc">输入单号可查看物流详情与预计到达时间，或切换到「记待发货」先记录商品备注</p>
+      </div>
+    </main>
+  </div>
+
+  <!-- 快递详情弹窗（仅用于未到驿站的快递） -->
+  <div id="detail-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="detail-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <div class="modal-carrier-row">
+            <span id="detail-carrier" class="carrier-tag">顺丰速运</span>
+            <span id="detail-status" class="status-pill">运输中</span>
+          </div>
+          <h3 id="detail-modal-title" class="modal-tracking-no">SF1482903847123</h3>
+        </div>
+        <button type="button" id="btn-close-detail" class="close-btn" aria-label="关闭">×</button>
+      </div>
+
+      <!-- 预计到达时间高亮卡 -->
+      <div class="eta-card">
+        <div class="eta-label">预计到达时间</div>
+        <div id="detail-eta" class="eta-value">明天 14:00 - 18:00</div>
+        <div id="detail-eta-sub" class="eta-sub">距离预计送达还有约 22 小时</div>
+      </div>
+
+      <!-- 备注 -->
+      <div class="note-row">
+        <input id="detail-note-input" type="text" placeholder="添加包裹备注（如：蓝牙耳机）" maxlength="30" />
+        <button type="button" id="btn-save-note" class="ghost-btn">保存备注</button>
+      </div>
+
+      <!-- 物流轨迹 -->
+      <div class="timeline-section">
+        <div class="timeline-title">物流详细信息</div>
+        <ol id="detail-timeline" class="timeline"></ol>
+      </div>
+
+      <!-- 底部操作 -->
+      <div class="modal-footer">
+        <button type="button" id="btn-mark-station" class="station-btn">标记已到驿站</button>
+        <button type="button" id="btn-delete-parcel" class="danger-btn">删除记录</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 标记到达驿站弹窗（输入取件号） -->
+  <div id="station-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="station-modal-title">
+    <div class="modal-sheet modal-sheet-sm">
+      <div class="modal-header">
+        <h3 id="station-modal-title">标记为已到驿站</h3>
+        <button type="button" id="btn-close-station" class="close-btn" aria-label="关闭">×</button>
+      </div>
+      <p class="modal-hint">到达驿站后，该快递将自动置顶，仅显示单号和取件号，隐藏其他信息。</p>
+      <form id="station-form" class="station-form">
+        <label for="pickup-code-input" class="field-label">取件号</label>
+        <input
+          id="pickup-code-input"
+          type="text"
+          placeholder="例如：3-2-4081"
+          required
+          autocomplete="off"
+        />
+        <div class="modal-footer">
+          <button type="button" id="btn-cancel-station" class="ghost-btn">取消</button>
+          <button type="submit" class="primary-btn">确认置顶</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 待发货补录单号弹窗 -->
+  <div id="bind-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="bind-modal-title">
+    <div class="modal-sheet modal-sheet-sm">
+      <div class="modal-header">
+        <h3 id="bind-modal-title">填写快递单号</h3>
+        <button type="button" id="btn-close-bind" class="close-btn" aria-label="关闭">×</button>
+      </div>
+      <p class="modal-hint">商家发货后输入单号，将自动查询物流与预计到达时间，并保留你的商品备注。</p>
+      <form id="bind-form" class="station-form" autocomplete="off">
+        <label for="bind-note-input" class="field-label">商品备注</label>
+        <input
+          id="bind-note-input"
+          type="text"
+          class="bind-note-input"
+          maxlength="40"
+          required
+        />
+        <label for="bind-tracking-input" class="field-label">快递单号</label>
+        <input
+          id="bind-tracking-input"
+          type="text"
+          placeholder="例如：SF1482903847123"
+          required
+        />
+        <div class="modal-footer">
+          <button type="button" id="btn-cancel-bind" class="ghost-btn">取消</button>
+          <button type="submit" class="primary-btn">查询并转入追踪</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 轻提示 Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
