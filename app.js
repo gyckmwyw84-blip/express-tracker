@@ -2,6 +2,7 @@
   const STORAGE_KEY = "express_tracker_parcels_v1";
   const PENDING_STORAGE_KEY = "express_tracker_pending_v1";
   const SNAPSHOT_STORAGE_KEY = "express_tracker_snapshots_v1";
+  const DEFAULT_SF_PHONE_KEY = "express_tracker_default_sf_phone_v1";
   const MAX_SNAPSHOTS = 8;
 
   // 快递鸟后端代理地址（密钥保存在 Netlify 环境变量中，绝不暴露在前端代码）
@@ -81,9 +82,23 @@
 
   let parcels = loadJsonArray(STORAGE_KEY);
   let pendingItems = loadJsonArray(PENDING_STORAGE_KEY);
+  let defaultSfPhone = localStorage.getItem(DEFAULT_SF_PHONE_KEY) || "";
   let activeTrackingNo = null;
   let activePendingId = null;
   let toastTimer = null;
+  let isAutoRefreshing = false;
+
+  if (defaultSfPhone) {
+    trackingPhoneInput.value = defaultSfPhone;
+  }
+
+  function rememberSfPhone(phone) {
+    const cleaned = String(phone || "").trim();
+    if (/^\d{4}$/.test(cleaned)) {
+      defaultSfPhone = cleaned;
+      localStorage.setItem(DEFAULT_SF_PHONE_KEY, cleaned);
+    }
+  }
 
   function loadJsonArray(key) {
     try {
@@ -533,7 +548,7 @@
 
     detailEtaInput.value = parcel.etaText || "";
     detailNoteInput.value = parcel.note || "";
-    detailPhoneInput.value = parcel.customerName || "";
+    detailPhoneInput.value = parcel.customerName || (parcel.trackingNo.startsWith("SF") ? defaultSfPhone : "");
 
     detailModal.classList.remove("hidden");
   }
@@ -664,7 +679,8 @@
       return true;
     }
 
-    const phone = customerName.trim();
+    const phone = customerName.trim() || (cleaned.startsWith("SF") ? defaultSfPhone : "");
+    if (phone) rememberSfPhone(phone);
     const apiRes = await fetchRealTracking(cleaned, phone);
 
     if (!parcel) {
@@ -718,7 +734,7 @@
       if (ok) {
         trackingInput.value = "";
         trackingNoteInput.value = "";
-        trackingPhoneInput.value = "";
+        trackingPhoneInput.value = defaultSfPhone;
         btnClearInput.classList.add("hidden");
       }
     } finally {
@@ -833,7 +849,9 @@
     btnRefreshReal.disabled = true;
     btnRefreshReal.textContent = "刷新中...";
     try {
-      parcel.customerName = detailPhoneInput.value.trim();
+      const phone = detailPhoneInput.value.trim() || (parcel.trackingNo.startsWith("SF") ? defaultSfPhone : "");
+      if (phone) rememberSfPhone(phone);
+      parcel.customerName = phone;
       const apiRes = await fetchRealTracking(parcel.trackingNo, parcel.customerName);
       applyRealResultToParcel(parcel, apiRes);
       saveParcels();
@@ -856,18 +874,28 @@
     copyText(activeTrackingNo, `已复制单号 ${activeTrackingNo}`);
   });
 
-  btnSaveDetail.addEventListener("click", () => {
+  btnSaveDetail.addEventListener("click", async () => {
     if (!activeTrackingNo) return;
     const parcel = parcels.find((p) => p.trackingNo === activeTrackingNo);
     if (!parcel) return;
+    const prevPhone = parcel.customerName || "";
+    const nextPhone = detailPhoneInput.value.trim();
+    if (nextPhone) rememberSfPhone(nextPhone);
+
     parcel.etaText = detailEtaInput.value.trim();
     parcel.note = detailNoteInput.value.trim();
-    parcel.customerName = detailPhoneInput.value.trim();
+    parcel.customerName = nextPhone;
     parcel.updatedAt = Date.now();
     saveParcels();
     render();
-    closeDetailModal();
-    showToast("已保存修改");
+
+    // 如果刚补充了顺丰手机号后 4 位，自动顺手刷新一次真实物流
+    if (nextPhone && nextPhone !== prevPhone) {
+      btnRefreshReal.click();
+    } else {
+      closeDetailModal();
+      showToast("已保存修改");
+    }
   });
 
   btnMarkStation.addEventListener("click", () => {
@@ -960,6 +988,50 @@
     }
   });
 
+  // 打开页面自动刷新所有在途快递的真实物流
+  async function autoRefreshAllTransit() {
+    if (isAutoRefreshing) return;
+    const targets = parcels.filter((p) => p.status !== "arrived_station");
+    if (targets.length === 0) return;
+
+    isAutoRefreshing = true;
+    transitCount.textContent = `${targets.length} · 刷新中`;
+    let updatedAny = false;
+    let newlyArrivedCount = 0;
+
+    try {
+      await Promise.all(
+        targets.map(async (parcel) => {
+          const phone = parcel.customerName || (parcel.trackingNo.startsWith("SF") ? defaultSfPhone : "");
+          if (phone && !parcel.customerName) parcel.customerName = phone;
+          const apiRes = await fetchRealTracking(parcel.trackingNo, phone);
+          if (apiRes && apiRes.ok) {
+            updatedAny = true;
+            const wasStation = parcel.status === "arrived_station";
+            applyRealResultToParcel(parcel, apiRes);
+            if (!wasStation && parcel.status === "arrived_station") {
+              newlyArrivedCount += 1;
+            }
+          } else if (apiRes && apiRes.error) {
+            parcel.apiNotice = apiRes.error;
+          }
+        })
+      );
+      saveParcels();
+      render();
+      if (newlyArrivedCount > 0) {
+        showToast(`有 ${newlyArrivedCount} 个包裹已到驿站，已自动置顶`);
+      } else if (updatedAny) {
+        showToast("已自动刷新最新真实物流");
+      }
+    } finally {
+      isAutoRefreshing = false;
+      render();
+    }
+  }
+
   render();
-  CloudSyncGuard.initialPull();
+  CloudSyncGuard.initialPull().then(() => {
+    autoRefreshAllTransit();
+  });
 })();
